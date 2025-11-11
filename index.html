@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Basketball Scoreboard</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#000; --muted:#eee;
+    --accent:#111;
+  }
+  body{
+    font-family: "Arial Black", Impact, sans-serif;
+    margin:0; background:var(--bg); color:var(--fg);
+  }
+  .wrap{
+    display:flex; flex-direction:column; gap:12px; padding:10px;
+  }
+
+  /* Top display area */
+  .display{
+    display:flex; gap:10px; justify-content:space-between; align-items:flex-start;
+  }
+  .team{
+    width:28%; text-align:center;
+  }
+  .team h2{ margin:8px 0; font-size:20px; }
+  .score{
+    font-size:110px; line-height:1; user-select:none;
+  }
+  .score-controls{ margin-bottom:8px; }
+  .score-controls button{ margin:4px; padding:6px 10px; border-radius:6px; border:none; background:var(--muted); cursor:pointer; font-weight:700; }
+
+  .center{
+    width:36%; text-align:center;
+    display:flex; flex-direction:column; align-items:center; gap:8px;
+  }
+  .game-clock{ font-size:64px; }
+  .shot-clock{ font-size:44px; padding:4px 8px; border-radius:6px; border:1px solid #ddd; min-width:80px; }
+  .controls-row{ display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+
+  table.players { width:100%; border-collapse:collapse; margin-top:6px; }
+  table.players th, table.players td{ font-size:20px; padding:6px; text-align:center; border-bottom:1px solid #eee; }
+
+  .info-row{ display:flex; justify-content:space-between; gap:8px; align-items:center; margin-top:6px; }
+  .small{ font-size:18px; }
+
+  /* control panel */
+  .panel{
+    border-top:1px solid #ddd; padding-top:10px; display:flex; gap:12px; flex-wrap:wrap;
+  }
+  .panel .group{ background:#fafafa; padding:10px; border-radius:8px; flex:1; min-width:220px; }
+  label{ display:block; font-size:13px; margin-bottom:6px; }
+  input[type="number"], input[type="text"], select{ width:100%; padding:6px; border-radius:6px; border:1px solid #ddd; font-size:14px; box-sizing:border-box; }
+  .btn{ padding:8px 10px; border-radius:6px; border:none; cursor:pointer; background:#eee; margin:3px; font-weight:700; }
+  .btn.warn{ background:#f8d7da; }
+  .pos-arrow{ font-size:26px; margin-left:6px; display:inline-block; transform:translateY(2px); }
+
+  .summary { margin-top:8px; border:1px solid #eee; padding:8px; border-radius:6px; text-align:center; }
+  .logo { width:120px; height:80px; border:1px dashed #ccc; display:flex; align-items:center; justify-content:center; font-size:12px; color:#999; margin:0 auto; border-radius:6px; }
+
+  /* compact mode */
+  .compact .score{ font-size:64px; }
+  .compact .game-clock{ font-size:38px; }
+  .compact .shot-clock{ font-size:28px; }
+
+  /* responsiveness */
+  @media (max-width:1000px){
+    .display{ flex-direction:column; align-items:center; }
+    .team, .center{ width:100%; }
+    .panel{ flex-direction:column; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap" id="app">
+
+  <!-- Top scoreboard display -->
+  <div class="display" id="display">
+    <div class="team" id="homeTeamBox">
+      <h2 contenteditable="true" id="teamHomeName">HOME</h2>
+      <div class="score" id="scoreHome">00</div>
+
+      <div class="score-controls">
+        <button class="btn" onclick="adjustScore('home',1)">+1</button>
+        <button class="btn" onclick="adjustScore('home',2)">+2</button>
+        <button class="btn" onclick="adjustScore('home',3)">+3</button>
+        <button class="btn" onclick="adjustScore('home',-1)">-1</button>
+      </div>
+
+      <table class="players" aria-label="Home players">
+        <thead><tr><th>PLYR</th><th>FL</th><th>PTS</th></tr></thead>
+        <tbody id="homePlayersBody">
+          <!-- 5 player rows -->
+        </tbody>
+      </table>
+
+      <div class="info-row">
+        <div class="small">FOULS: <span id="teamFoulsHome">0</span></div>
+        <div class="small">TIMEOUTS: <span id="timeoutsHome">3</span></div>
+      </div>
+
+      <div class="small">Latest foul: <span id="latestFoulHome">—</span></div>
+      <div class="small">Bonus: <span id="bonusHome">OFF</span></div>
+    </div>
+
+    <div class="center" id="centerBox">
+      <div class="logo" title="Logo / Replay area">VR</div>
+
+      <div>
+        <div class="game-clock" id="gameClock">12:00</div>
+        <div class="controls-row">
+          <button class="btn" onclick="startGameClock()">Start</button>
+          <button class="btn" onclick="pauseGameClock()">Pause</button>
+          <button class="btn" onclick="resetGameClock()">Reset</button>
+          <button class="btn" onclick="promptSetClock()">Set Time</button>
+        </div>
+      </div>
+
+      <div style="margin-top:8px;">
+        <div>Shot Clock</div>
+        <div class="shot-clock" id="shotClock">24</div>
+        <div class="controls-row">
+          <button class="btn" onclick="startShot()">Start</button>
+          <button class="btn" onclick="pauseShot()">Pause</button>
+          <button class="btn" onclick="resetShot()">Reset</button>
+          <select id="shotPreset" onchange="changeShotPreset()">
+            <option value="24">24s</option>
+            <option value="14">14s</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <div>Period: <span id="periodDisplay">1</span> <span id="otFlag" style="font-size:14px; color:crimson; display:none;">(OT)</span></div>
+        <div class="controls-row" style="justify-content:center; margin-top:6px;">
+          <button class="btn" onclick="setPeriod(1)">1</button>
+          <button class="btn" onclick="setPeriod(2)">2</button>
+          <button class="btn" onclick="setPeriod(3)">3</button>
+          <button class="btn" onclick="setPeriod(4)">4</button>
+          <button class="btn" onclick="setPeriod('OT')">OT</button>
+        </div>
+      </div>
+
+      <div style="margin-top:8px;">
+        Possession:
+        <button class="btn" onclick="setPossession('home')">Home</button>
+        <button class="btn" onclick="setPossession('visitor')">Visitor</button>
+        <span class="pos-arrow" id="posArrow">⬅️</span>
+      </div>
+    </div>
+
+    <div class="team" id="visitorTeamBox">
+      <h2 contenteditable="true" id="teamVisitorName">VISITOR</h2>
+      <div class="score" id="scoreVisitor">00</div>
+
+      <div class="score-controls">
+        <button class="btn" onclick="adjustScore('visitor',1)">+1</button>
+        <button class="btn" onclick="adjustScore('visitor',2)">+2</button>
+        <button class="btn" onclick="adjustScore('visitor',3)">+3</button>
+        <button class="btn" onclick="adjustScore('visitor',-1)">-1</button>
+      </div>
+
+      <table class="players" aria-label="Visitor players">
+        <thead><tr><th>PLYR</th><th>FL</th><th>PTS</th></tr></thead>
+        <tbody id="visitorPlayersBody">
+          <!-- 5 player rows -->
+        </tbody>
+      </table>
+
+      <div class="info-row">
+        <div class="small">FOULS: <span id="teamFoulsVisitor">0</span></div>
+        <div class="small">TIMEOUTS: <span id="timeoutsVisitor">3</span></div>
+      </div>
+
+      <div class="small">Latest foul: <span id="latestFoulVisitor">—</span></div>
+      <div class="small">Bonus: <span id="bonusVisitor">OFF</span></div>
+    </div>
+  </div>
+
+  <!-- Quarter scoring summary -->
+  <div class="summary" id="quarterSummary">
+    <strong>Score by Quarter</strong>
+    <div id="quarterTable" style="margin-top:6px;"></div>
+  </div>
+
+  <!-- Control Panel -->
+  <div class="panel" id="controlPanel">
+    <div class="group">
+      <strong>Game Controls</strong>
+      <div style="margin-top:6px;">
+        <label>Default Quarter Length (seconds)</label>
+        <input type="number" id="quarterLength" value="720" min="10">
+      </div>
+      <div style="margin-top:8px;">
+        <label>Game clock manual set (MM:SS)</label>
+        <input type="text" id="manualTime" placeholder="e.g., 10:00">
+        <div style="margin-top:6px;">
+          <button class="btn" onclick="applyManualTime()">Apply</button>
+          <button class="btn" onclick="newGame()">New Game (Reset All)</button>
+        </div>
+      </div>
+      <div style="margin-top:8px;">
+        <label>Display Mode</label>
+        <select id="displayMode" onchange="toggleDisplayMode()">
+          <option value="full">Full</option>
+          <option value="compact">Compact</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="group">
+      <strong>Fouls & Timeouts</strong>
+      <div style="display:flex; gap:8px;">
+        <div style="flex:1;">
+          <label>Home team fouls (this quarter)</label>
+          <div style="display:flex; gap:6px;">
+            <button class="btn" onclick="changeTeamFouls('home',-1)">-</button>
+            <input type="number" id="teamFoulsHomeInput" value="0" min="0" style="width:70px;">
+            <button class="btn" onclick="changeTeamFouls('home',1)">+</button>
+          </div>
+          <div style="margin-top:6px;">Timeouts
+            <button class="btn" onclick="changeTimeouts('home',-1)">-</button>
+            <span id="timeoutsHomeCtrl" style="display:inline-block; width:30px; text-align:center;">3</span>
+            <button class="btn" onclick="changeTimeouts('home',1)">+</button>
+          </div>
+        </div>
+
+        <div style="flex:1;">
+          <label>Visitor team fouls (this quarter)</label>
+          <div style="display:flex; gap:6px;">
+            <button class="btn" onclick="changeTeamFouls('visitor',-1)">-</button>
+            <input type="number" id="teamFoulsVisitorInput" value="0" min="0" style="width:70px;">
+            <button class="btn" onclick="changeTeamFouls('visitor',1)">+</button>
+          </div>
+          <div style="margin-top:6px;">Timeouts
+            <button class="btn" onclick="changeTimeouts('visitor',-1)">-</button>
+            <span id="timeoutsVisitorCtrl" style="display:inline-block; width:30px; text-align:center;">3</span>
+            <button class="btn" onclick="changeTimeouts('visitor',1)">+</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:8px;">
+        <label>Bonus threshold (fouls to enter bonus)</label>
+        <input type="number" id="bonusThreshold" value="5" min="1">
+      </div>
+
+      <div style="margin-top:8px;">
+        <label>Record latest foul (set player and foul count)</label>
+        <div style="display:flex; gap:6px;">
+          <input type="text" id="foulPlayerNum" placeholder="Player # (e.g., 23)">
+          <input type="number" id="foulPlayerCount" placeholder="Fouls" min="0" style="width:90px;">
+        </div>
+        <div style="margin-top:6px;">
+          <button class="btn" onclick="recordPlayerFoul('home')">Record Home Foul</button>
+          <button class="btn" onclick="recordPlayerFoul('visitor')">Record Visitor Foul</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <strong>Shot Clock & Possession</strong>
+      <div>
+        <label>Shot clock preset</label>
+        <select id="shotPresetControl" onchange="changeShotPresetControl()">
+          <option value="24">24</option>
+          <option value="14">14</option>
+        </select>
+      </div>
+      <div style="margin-top:6px;">
+        <button class="btn" onclick="startShot()">Start Shot</button>
+        <button class="btn" onclick="pauseShot()">Pause Shot</button>
+        <button class="btn" onclick="resetShot()">Reset Shot</button>
+      </div>
+
+      <div style="margin-top:8px;">
+        <label>Possession</label>
+        <div style="display:flex; gap:6px;">
+          <button class="btn" onclick="setPossession('home')">Home</button>
+          <button class="btn" onclick="setPossession('visitor')">Visitor</button>
+          <button class="btn" onclick="togglePossession()">Toggle</button>
+        </div>
+      </div>
+
+      <div style="margin-top:8px;">
+        <button class="btn warn" onclick="soundBuzzer()">Sound Buzzer</button>
+      </div>
+    </div>
+
+  </div> <!-- panel -->
+
+</div>
+
+<!-- simple beep using WebAudio for buzzer -->
+<script>
+/* ---------------------------
+   Internal State
+   --------------------------- */
+const state = {
+  scoreHome: 0,
+  scoreVisitor: 0,
+  quarterLength: 720, // seconds default (12:00)
+  gameSeconds: 720, // current clock seconds
+  gameRunning: false,
+  gameInterval: null,
+  period: 1,
+  shotPreset: 24,
+  shotSeconds: 24,
+  shotRunning: false,
+  shotInterval: null,
+  possession: 'home', // 'home' or 'visitor'
+  teamFoulsHome: 0,
+  teamFoulsVisitor: 0,
+  timeoutsHome: 3,
+  timeoutsVisitor: 3,
+  bonusThreshold: 5,
+  latestFoulHome: null,
+  latestFoulVisitor: null,
+  modeCompact: false,
+  quarterScores: { // arrays of per-quarter points
+    home: [], visitor: []
+  }
+};
+
+/* ---------------------------
+   Initialization
+   --------------------------- */
+function init(){
+  // create 5 player rows for each team
+  const createRows = (tbodyId) => {
+    const tbody = document.getElementById(tbodyId);
+    tbody.innerHTML = '';
+    for(let i=0;i<5;i++){
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td contenteditable="true">00</td><td contenteditable="true">00</td><td contenteditable="true">00</td>`;
+      tbody.appendChild(tr);
+    }
+  };
+  createRows('homePlayersBody');
+  createRows('visitorPlayersBody');
+
+  // attach initial UI values
+  updateAllDisplays();
+}
+
+function pad2(n){ return n.toString().padStart(2,'0'); }
+
+/* ---------------------------
+   Score adjustments
+   --------------------------- */
+function adjustScore(team, delta){
+  if(team === 'home') state.scoreHome = Math.max(0, state.scoreHome + delta);
+  else state.scoreVisitor = Math.max(0, state.scoreVisitor + delta);
+  updateScoreDisplays();
+    resetShot();
+  startShot();
+}
+
+/* ---------------------------
+   Game Clock operations
+   --------------------------- */
+function secondsToMMSS(sec){
+  sec = Math.max(0, Math.floor(sec));
+  const mm = Math.floor(sec/60);
+  const ss = sec % 60;
+  return pad2(mm)+':'+pad2(ss);
+}
+function updateClockUI(){
+  document.getElementById('gameClock').textContent = secondsToMMSS(state.gameSeconds);
+}
+function setQuarterLengthFromInput(){
+  const val = parseInt(document.getElementById('quarterLength').value) || 720;
+  state.quarterLength = Math.max(5, val);
+}
+function startGameClock(){
+  if(state.gameRunning) return;
+  state.gameRunning = true;
+  state.gameInterval = setInterval(()=>{
+    if(state.gameSeconds <= 0){
+      clearInterval(state.gameInterval);
+      state.gameRunning = false;
+      soundBuzzer();
+      // save quarter scores
+      saveQuarterScores();
+      return;
+    }
+    state.gameSeconds--;
+    updateClockUI();
+  },1000);
+}
+function pauseGameClock(){
+  if(state.gameInterval) clearInterval(state.gameInterval);
+  state.gameRunning = false;
+}
+function resetGameClock(){
+  setQuarterLengthFromInput();
+  state.gameSeconds = state.quarterLength;
+  updateClockUI();
+}
+function promptSetClock(){
+  const str = prompt('Set game time (MM:SS)', secondsToMMSS(state.gameSeconds));
+  if(!str) return;
+  const parts = str.split(':');
+  if(parts.length===2){
+    const mm = parseInt(parts[0])||0, ss=parseInt(parts[1])||0;
+    state.gameSeconds = Math.max(0, mm*60 + ss);
+    updateClockUI();
+  } else {
+    alert('Invalid format. Use MM:SS');
+  }
+}
+function applyManualTime(){
+  const txt = document.getElementById('manualTime').value.trim();
+  if(!txt) return alert('Enter time like 10:00');
+  const p = txt.split(':');
+  if(p.length!==2) return alert('Use MM:SS');
+  const mm = parseInt(p[0])||0, ss = parseInt(p[1])||0;
+  state.gameSeconds = Math.max(0, mm*60 + ss);
+  updateClockUI();
+}
+
+/* ---------------------------
+   Shot clock
+   --------------------------- */
+function updateShotUI(){ document.getElementById('shotClock').textContent = state.shotSeconds.toString().padStart(2,'0'); }
+function startShot(){
+  if(state.shotRunning) return;
+  state.shotRunning = true;
+  state.shotInterval = setInterval(()=>{
+    if(state.shotSeconds <= 0){
+      clearInterval(state.shotInterval);
+      state.shotRunning = false;
+      soundBuzzer();
+      return;
+    }
+    state.shotSeconds--;
+    updateShotUI();
+  },1000);
+}
+function pauseShot(){
+  if(state.shotInterval) clearInterval(state.shotInterval);
+  state.shotRunning = false;
+}
+function resetShot(){
+  pauseShot();
+  state.shotSeconds = state.shotPreset;
+  updateShotUI();
+}
+function changeShotPreset(){
+  const v = parseInt(document.getElementById('shotPreset').value,10)||24;
+  state.shotPreset = v;
+  state.shotSeconds = v;
+  updateShotUI();
+}
+function changeShotPresetControl(){
+  const v = parseInt(document.getElementById('shotPresetControl').value,10)||24;
+  state.shotPreset = v;
+  state.shotSeconds = v;
+  document.getElementById('shotPreset').value = v;
+  updateShotUI();
+}
+
+/* ---------------------------
+   Possession
+   --------------------------- */
+function setPossession(team){
+  state.possession = (team==='home'?'home':'visitor');
+  updatePossessionUI();
+}
+function togglePossession(){
+  state.possession = (state.possession==='home'?'visitor':'home');
+  updatePossessionUI();
+}
+function updatePossessionUI(){
+  const arrow = document.getElementById('posArrow');
+  arrow.textContent = state.possession==='home' ? '⬅️' : '➡️';
+}
+
+/* ---------------------------
+   Fouls & Timeouts
+   --------------------------- */
+function changeTeamFouls(team, delta){
+  if(team==='home'){
+    state.teamFoulsHome = Math.max(0, (parseInt(document.getElementById('teamFoulsHomeInput').value) || state.teamFoulsHome) + delta);
+    document.getElementById('teamFoulsHomeInput').value = state.teamFoulsHome;
+  } else {
+    state.teamFoulsVisitor = Math.max(0, (parseInt(document.getElementById('teamFoulsVisitorInput').value) || state.teamFoulsVisitor) + delta);
+    document.getElementById('teamFoulsVisitorInput').value = state.teamFoulsVisitor;
+  }
+  updateFoulsAndBonuses();
+}
+function changeTimeouts(team, delta){
+  if(team==='home'){
+    state.timeoutsHome = Math.max(0, state.timeoutsHome + delta);
+    document.getElementById('timeoutsHomeCtrl').textContent = state.timeoutsHome;
+    document.getElementById('timeoutsHome').textContent = state.timeoutsHome;
+  } else {
+    state.timeoutsVisitor = Math.max(0, state.timeoutsVisitor + delta);
+    document.getElementById('timeoutsVisitorCtrl').textContent = state.timeoutsVisitor;
+    document.getElementById('timeoutsVisitor').textContent = state.timeoutsVisitor;
+  }
+}
+function updateFoulsAndBonuses(){
+  state.bonusThreshold = Math.max(1, parseInt(document.getElementById('bonusThreshold').value) || state.bonusThreshold);
+  document.getElementById('teamFoulsHome').textContent = state.teamFoulsHome;
+  document.getElementById('teamFoulsVisitor').textContent = state.teamFoulsVisitor;
+  // bonus
+  document.getElementById('bonusHome').textContent = (state.teamFoulsHome >= state.bonusThreshold) ? 'ON' : 'OFF';
+  document.getElementById('bonusVisitor').textContent = (state.teamFoulsVisitor >= state.bonusThreshold) ? 'ON' : 'OFF';
+}
+
+/* ---------------------------
+   Player foul recording
+   --------------------------- */
+function recordPlayerFoul(team){
+  const num = document.getElementById('foulPlayerNum').value.trim();
+  const count = parseInt(document.getElementById('foulPlayerCount').value,10) || 0;
+  if(!num) return alert('Enter player number');
+  if(team==='home'){
+    state.latestFoulHome = {num, count};
+    document.getElementById('latestFoulHome').textContent = `#${num} (${count})`;
+    // optionally update player table if exists
+    updatePlayerRowWithFoul('home', num, count);
+  } else {
+    state.latestFoulVisitor = {num, count};
+    document.getElementById('latestFoulVisitor').textContent = `#${num} (${count})`;
+    updatePlayerRowWithFoul('visitor', num, count);
+  }
+}
+function updatePlayerRowWithFoul(team, playerNum, foulCount){
+  const tbody = team==='home' ? document.getElementById('homePlayersBody') : document.getElementById('visitorPlayersBody');
+  // find a row with the player number (first column) — else don't modify
+  for(const row of Array.from(tbody.rows)){
+    const cellNum = row.cells[0].textContent.trim();
+    if(cellNum === playerNum){
+      row.cells[1].textContent = String(foulCount);
+      return;
+    }
+  }
+  // if no row matched, write to first empty row
+  for(const row of Array.from(tbody.rows)){
+    const cellNum = row.cells[0].textContent.trim();
+    if(cellNum === '00' || cellNum === ''){
+      row.cells[0].textContent = playerNum;
+      row.cells[1].textContent = String(foulCount);
+      return;
+    }
+  }
+}
+
+/* ---------------------------
+   Period / Overtime / Quarter summary
+   --------------------------- */
+function setPeriod(p){
+  if(p === 'OT'){
+    state.period = 'OT';
+    document.getElementById('otFlag').style.display = 'inline';
+    document.getElementById('periodDisplay').textContent = 'OT';
+  } else {
+    state.period = Number(p);
+    document.getElementById('periodDisplay').textContent = state.period;
+    document.getElementById('otFlag').style.display = state.period>4 ? 'inline' : 'none';
+  }
+  // reset team fouls per quarter
+  state.teamFoulsHome = 0;
+  state.teamFoulsVisitor = 0;
+  document.getElementById('teamFoulsHomeInput').value = state.teamFoulsHome;
+  document.getElementById('teamFoulsVisitorInput').value = state.teamFoulsVisitor;
+  updateFoulsAndBonuses();
+  // reset clock to quarter preset
+  setQuarterLengthFromInput();
+  state.gameSeconds = state.quarterLength;
+  updateClockUI();
+}
+function saveQuarterScores(){
+  // push current period points into quarter arrays
+  // if period is numeric 1..4, save; if OT, push to 'OT' index
+  let idx = state.period;
+  if(idx === 'OT') idx = 'OT'+ (state.quarterScores.home.filter(Boolean).length - 4 + 1); // not perfect but placeholder
+  state.quarterScores.home.push(state.scoreHome);
+  state.quarterScores.visitor.push(state.scoreVisitor);
+  renderQuarterSummary();
+}
+function renderQuarterSummary(){
+  const container = document.getElementById('quarterTable');
+  // show last N quarter scores
+  let html = '<table style="width:100%; border-collapse:collapse;"><tr><th>Q</th><th>Home</th><th>Visitor</th></tr>';
+  const len = Math.max(state.quarterScores.home.length, state.quarterScores.visitor.length);
+  for(let i=0;i<len;i++){
+    const qLabel = (i<4)? (i+1) : ('OT'+(i-3));
+    const h = state.quarterScores.home[i] ?? '-';
+    const v = state.quarterScores.visitor[i] ?? '-';
+    html += `<tr><td style="padding:4px">${qLabel}</td><td style="padding:4px">${h}</td><td style="padding:4px">${v}</td></tr>`;
+  }
+  html += '</table>';
+  container.innerHTML = html;
+}
+
+/* ---------------------------
+   Buzzer (simple beep)
+   --------------------------- */
+function soundBuzzer(){
+  // simple WebAudio beep
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'square';
+    o.frequency.value = 880;
+    o.connect(g); g.connect(ctx.destination);
+    g.gain.value = 0.0001;
+    const now = ctx.currentTime;
+    g.gain.linearRampToValueAtTime(0.15, now + 0.01);
+    o.start(now);
+    g.gain.linearRampToValueAtTime(0.0001, now + 0.5);
+    o.stop(now + 0.51);
+  }catch(e){
+    // fallback alert
+    console.log('buzzer', e);
+    alert('BUZZER');
+  }
+}
+
+/* ---------------------------
+   UI updates
+   --------------------------- */
+function updateScoreDisplays(){
+  document.getElementById('scoreHome').textContent = pad2(state.scoreHome);
+  document.getElementById('scoreVisitor').textContent = pad2(state.scoreVisitor);
+}
+function updateAllDisplays(){
+  updateScoreDisplays();
+  updateClockUI();
+  updateShotUI();
+  updatePossessionUI();
+  document.getElementById('teamFoulsHome').textContent = state.teamFoulsHome;
+  document.getElementById('teamFoulsVisitor').textContent = state.teamFoulsVisitor;
+  document.getElementById('timeoutsHome').textContent = state.timeoutsHome;
+  document.getElementById('timeoutsVisitor').textContent = state.timeoutsVisitor;
+  document.getElementById('timeoutsHomeCtrl').textContent = state.timeoutsHome;
+  document.getElementById('timeoutsVisitorCtrl').textContent = state.timeoutsVisitor;
+  document.getElementById('teamFoulsHomeInput').value = state.teamFoulsHome;
+  document.getElementById('teamFoulsVisitorInput').value = state.teamFoulsVisitor;
+  document.getElementById('bonusHome').textContent = (state.teamFoulsHome >= state.bonusThreshold) ? 'ON' : 'OFF';
+  document.getElementById('bonusVisitor').textContent = (state.teamFoulsVisitor >= state.bonusThreshold) ? 'ON' : 'OFF';
+  renderQuarterSummary();
+}
+
+/* ---------------------------
+   New Game / Reset All
+   --------------------------- */
+function newGame(){
+  if(!confirm('Start new game and reset all stats?')) return;
+  state.scoreHome = 0;
+  state.scoreVisitor = 0;
+  state.quarterScores = {home: [], visitor: []};
+  state.period = 1;
+  state.teamFoulsHome = 0;
+  state.teamFoulsVisitor = 0;
+  state.timeoutsHome = 3;
+  state.timeoutsVisitor = 3;
+  state.latestFoulHome = null;
+  state.latestFoulVisitor = null;
+  state.shotPreset = parseInt(document.getElementById('shotPresetControl').value,10) || 24;
+  state.shotSeconds = state.shotPreset;
+  setQuarterLengthFromInput();
+  state.gameSeconds = state.quarterLength;
+  pauseGameClock(); pauseShot();
+  document.getElementById('latestFoulHome').textContent = '—';
+  document.getElementById('latestFoulVisitor').textContent = '—';
+  updateAllDisplays();
+}
+
+/* ---------------------------
+   Display mode toggle
+   --------------------------- */
+function toggleDisplayMode(){
+  const mode = document.getElementById('displayMode').value;
+  const app = document.getElementById('app');
+  if(mode === 'compact') app.classList.add('compact');
+  else app.classList.remove('compact');
+}
+
+/* ---------------------------
+   Helpers for UI controls
+   --------------------------- */
+function setQuarterLengthInput(sec){
+  document.getElementById('quarterLength').value = sec;
+}
+
+/* ---------------------------
+   Start app
+   --------------------------- */
+init();
+setQuarterLengthInput(state.quarterLength);
+document.getElementById('shotPreset').value = state.shotPreset;
+document.getElementById('shotPresetControl').value = state.shotPreset;
+renderQuarterSummary();
+
+</script>
+</body>
+</html>
